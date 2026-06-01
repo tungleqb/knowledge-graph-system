@@ -6,7 +6,7 @@
  * Files queue up per ontology before batch ingestion.
  */
 
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Upload,
   FileText,
@@ -80,6 +80,10 @@ export const IngestWorkspace: React.FC = () => {
 
   // Drag state - track which zone is being hovered
   const [dragOverZone, setDragOverZone] = useState<string | null>(null);
+
+  // Hidden file input ref for click-to-browse support
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputTargetRef = useRef<{ ontologyName: string; isNew: boolean } | null>(null);
 
   // Options state
   const [showOptions, setShowOptions] = useState(false);
@@ -219,6 +223,31 @@ export const IngestWorkspace: React.FC = () => {
         addFilesToQueue(ontologyName, files, isNew);
       }
     }
+  };
+
+  // Click-to-browse: open file picker targeting a specific ontology zone
+  const openFilePicker = (ontologyName: string, isNew: boolean) => {
+    fileInputTargetRef.current = { ontologyName, isNew };
+    fileInputRef.current?.click();
+  };
+
+  // Handle files selected via click-to-browse dialog
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    const target = fileInputTargetRef.current;
+    if (files.length > 0 && target) {
+      if (target.ontologyName === '__PENDING_NEW__') {
+        setEditingPendingOntology(true);
+        const validFiles = files.filter(f => !validateFile(f));
+        if (validFiles.length > 0) {
+          addFilesToQueue('__PENDING_NEW__', validFiles, true);
+        }
+      } else {
+        addFilesToQueue(target.ontologyName, files, target.isNew);
+      }
+    }
+    // Reset input so same file can be re-selected
+    e.target.value = '';
   };
 
   // Confirm pending new ontology name - creates it and clears the pending zone
@@ -404,8 +433,9 @@ export const IngestWorkspace: React.FC = () => {
         onDragOver={(e) => { e.preventDefault(); setDragOverZone(ontologyName); }}
         onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setDragOverZone(null); }}
         onDrop={(e) => handleDrop(e, ontologyName, false)}
+        onClick={() => openFilePicker(ontologyName, false)}
         className={`
-          p-4 rounded-lg border-2 transition-all min-h-[120px]
+          p-4 rounded-lg border-2 transition-all min-h-[120px] cursor-pointer
           ${isDragOver
             ? 'border-primary bg-status-info/10 border-solid'
             : hasFiles
@@ -467,7 +497,7 @@ export const IngestWorkspace: React.FC = () => {
         ) : (
           <div className="flex items-center justify-center h-12 text-sm text-muted-foreground">
             <Upload className="w-4 h-4 mr-2" />
-            Drop files here
+            Drop files here or click to browse
           </div>
         )}
       </div>
@@ -486,8 +516,9 @@ export const IngestWorkspace: React.FC = () => {
         onDragOver={(e) => { e.preventDefault(); setDragOverZone(ontologyName); }}
         onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setDragOverZone(null); }}
         onDrop={(e) => handleDrop(e, ontologyName, true)}
+        onClick={() => openFilePicker(ontologyName, true)}
         className={`
-          p-4 rounded-lg border-2 border-dashed transition-all
+          p-4 rounded-lg border-2 border-dashed transition-all cursor-pointer
           ${isDragOver
             ? 'border-status-active bg-status-active/10'
             : 'border-status-active/60 bg-status-active/10'
@@ -582,8 +613,9 @@ export const IngestWorkspace: React.FC = () => {
         onDragOver={(e) => { e.preventDefault(); setDragOverZone('__PENDING_NEW__'); }}
         onDragLeave={(e) => { e.preventDefault(); if (e.currentTarget === e.target) setDragOverZone(null); }}
         onDrop={(e) => handleDrop(e, '__PENDING_NEW__', true)}
+        onClick={() => openFilePicker('__PENDING_NEW__', true)}
         className={`
-          p-4 rounded-lg border-2 border-dashed transition-all min-h-[100px]
+          p-4 rounded-lg border-2 border-dashed transition-all min-h-[100px] cursor-pointer
           ${isDragOver
             ? 'border-status-active bg-status-active/10'
             : 'border-status-active/60 bg-muted/50'
@@ -838,6 +870,14 @@ export const IngestWorkspace: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col bg-background">
+      {/* Hidden file input for click-to-browse */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleFileInputChange}
+      />
       {/* Header */}
       <div className="flex-none p-6 border-b border-border">
         <div className="flex items-center justify-between">
